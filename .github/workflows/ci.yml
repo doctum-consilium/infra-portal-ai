@@ -23,15 +23,19 @@ jobs:
           go-version-file: go.mod
       - name: Installer les outils épinglés
         run: |
-          ./scripts/install-tools.sh "$HOME/.local/bin" terraform tfsec conftest opa golangci-lint
+          ./scripts/install-tools.sh "$HOME/.local/bin" terraform tfsec conftest opa golangci-lint kustomize
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Mise en forme
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go vet -tags integration,e2e,live ./tests/...
       - run: golangci-lint run ./...
-      - name: Tests unitaires (exécuteur simulé)
+      - name: Tests unitaires (exécuteur simulé, manifestes construits par kustomize)
         run: go test -race ./...
+        env:
+          REQUIRE_KUSTOMIZE: "1"
+      - name: Failles connues des dépendances Go (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Tests des politiques OPA
         run: opa test policies/
       - name: Mise en forme Terraform du catalogue
@@ -53,6 +57,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-fund --no-audit
+      - name: Failles connues des dépendances livrées (npm audit)
+        run: npm audit --omit=dev
       - run: npm run lint
       - run: npm test
       - run: npm run build
@@ -94,19 +100,47 @@ jobs:
         run: ./scripts/demo.sh down
 
   image:
-    name: Image de conteneur
+    name: Image de conteneur (hors ligne, analyse Trivy, SBOM)
     runs-on: ubuntu-latest
     needs: [backend, ui]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t infra-portal-ai:ci .
+      - name: Construction
+        run: |
+          docker build -t infra-portal-ai:ci \
+            --build-arg VERSION="ci-${GITHUB_SHA::7}" \
+            --build-arg COMMIT="${GITHUB_SHA::7}" \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
       - name: L'image démarre, non root, avec ses outils
         run: |
-          docker run -d --name portal --read-only --tmpfs /tmp --tmpfs /data:uid=10001,gid=10001,exec infra-portal-ai:ci
+          docker run -d --name portal --read-only --tmpfs /tmp --tmpfs /data:uid=10001,gid=10001 infra-portal-ai:ci
           sleep 3
           test "$(docker exec portal id -u)" = "10001"
           docker exec portal wget -qO- localhost:8080/healthz
+          docker exec portal wget -qO- localhost:8080/readyz
           docker exec portal terraform version
           docker exec portal conftest --version
           docker exec portal tfsec --version
           docker exec portal argocd version --client --short
+          docker rm -f portal
+      # La preuve « aucun téléchargement à l'exécution » : sans aucun réseau,
+      # sans capacité et en lecture seule, l'image fait plan + apply du module
+      # hermétique, puis s'arrête proprement sur SIGTERM.
+      - name: Plan et apply sans réseau (--network none)
+        run: ./scripts/smoke-offline.sh infra-portal-ai:ci
+      - name: Installer Trivy (version épinglée)
+        run: |
+          ./scripts/install-tools.sh "$HOME/.local/bin" trivy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # Échec sur une faille HIGH ou CRITICAL corrigeable dans le système de
+      # l'image ou dans le portail. Les outils tiers embarqués font l'objet
+      # d'un rapport, joint en artefact (voir SECURITY.md).
+      - name: Analyse de l'image et SBOM
+        run: ./scripts/scan-image.sh infra-portal-ai:ci scan
+      - name: Publier le SBOM et le rapport
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-sbom-et-rapport
+          path: scan/
+          if-no-files-found: warn

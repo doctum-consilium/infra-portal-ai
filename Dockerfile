@@ -37,7 +37,10 @@ RUN PATH="/out:$PATH" /mirror-providers.sh /catalog /mirror
 
 # 4. Exécution : utilisateur non root, rien d'autre que le nécessaire.
 FROM alpine:3.23
-RUN apk add --no-cache git openssh-client ca-certificates \
+# `apk upgrade` : l'image prend les correctifs de sécurité publiés depuis la
+# sortie de l'image de base (la CI échoue sur une faille corrigeable).
+RUN apk upgrade --no-cache \
+    && apk add --no-cache git openssh-client ca-certificates \
     && adduser -D -u 10001 -h /data portal
 COPY --from=tools /out/ /usr/local/bin/
 COPY --from=build /out/portal /usr/local/bin/portal
