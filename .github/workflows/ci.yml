@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint, tests, politiques, intégration Terraform)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Installer les outils épinglés
+        run: |
+          ./scripts/install-tools.sh "$HOME/.local/bin" terraform tfsec conftest opa golangci-lint
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Mise en forme
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go vet -tags integration,e2e ./tests/...
+      - run: golangci-lint run ./...
+      - name: Tests unitaires (exécuteur simulé)
+        run: go test -race ./...
+      - name: Tests des politiques OPA
+        run: opa test policies/
+      - name: Mise en forme Terraform du catalogue
+        run: terraform fmt -check -recursive catalog
+      - name: Tests d'intégration (vrais terraform, tfsec, conftest, git)
+        run: go test -tags integration -count=1 ./tests/integration/
+
+  ui:
+    name: Interface (lint, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: Bout en bout sur k3d (ArgoCD réel)
+    runs-on: ubuntu-latest
+    needs: [backend, ui]
+    env:
+      KUBECONFIG: ${{ github.workspace }}/.kube/demo.yaml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Installer les outils épinglés
+        run: |
+          ./scripts/install-tools.sh "$HOME/.local/bin" terraform tfsec conftest argocd
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Installer k3d
+        run: curl -fsSL https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | TAG=v5.9.0 bash
+      - name: Cluster, ArgoCD, dépôt GitOps et portail
+        run: ./scripts/demo.sh up
+      - name: Tests de bout en bout
+        run: go test -tags e2e -count=1 -v ./tests/e2e/
+      - name: État en cas d'échec
+        if: failure()
+        run: |
+          kubectl get pods -A
+          kubectl -n argocd get applications -o wide
+          tail -n 100 data/demo/run/portal.log | grep -v ARGOCD_AUTH_TOKEN
+      - name: Arrêt
+        if: always()
+        run: ./scripts/demo.sh down
+
+  image:
+    name: Image de conteneur
+    runs-on: ubuntu-latest
+    needs: [backend, ui]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t infra-portal-ai:ci .
+      - name: L'image démarre, non root, avec ses outils
+        run: |
+          docker run -d --name portal --read-only --tmpfs /tmp --tmpfs /data:uid=10001,gid=10001,exec infra-portal-ai:ci
+          sleep 3
+          test "$(docker exec portal id -u)" = "10001"
+          docker exec portal wget -qO- localhost:8080/healthz
+          docker exec portal terraform version
+          docker exec portal conftest --version
+          docker exec portal tfsec --version
+          docker exec portal argocd version --client --short
