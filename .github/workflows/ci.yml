@@ -139,7 +139,7 @@ jobs:
         run: ./scripts/scan-image.sh infra-portal-ai:ci scan
       - name: Publier le SBOM et le rapport
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: image-sbom-et-rapport
           path: scan/
