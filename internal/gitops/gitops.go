@@ -95,6 +95,10 @@ func (r *Repo) Diff(path string, files map[string]string) (string, model.PlanSum
 	sort.Strings(names)
 	for _, name := range names {
 		rel := filepath.Join(path, name)
+		// Défense en profondeur : même validé en amont, un chemin ne sort jamais du clone.
+		if !filepath.IsLocal(rel) {
+			return "", sum, fmt.Errorf("chemin refusé hors du dépôt : %q", rel)
+		}
 		old, err := os.ReadFile(filepath.Join(r.CloneDir, rel)) // #nosec G304 -- chemin issu de paramètres validés
 		from := "a/" + rel
 		switch {

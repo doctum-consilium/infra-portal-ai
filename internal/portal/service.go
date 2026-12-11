@@ -328,7 +328,12 @@ func (s *Service) workdir(id string) string {
 // analyse, pas d'approbation.
 func (s *Service) planTerraform(ctx context.Context, req *model.Request, m *catalog.Module) bool {
 	dir := s.workdir(req.ID)
-	stack := filepath.Join(s.opt.DataDir, "stacks", m.Name, filepath.FromSlash(req.StackKey))
+	// Défense en profondeur : même validée en amont, une clé ne sort jamais du dossier de données.
+	key := filepath.FromSlash(req.StackKey)
+	if !filepath.IsLocal(key) || !filepath.IsLocal(m.Name) {
+		return s.stepError(req, "préparation", fmt.Errorf("clé d'état refusée : %q", req.StackKey))
+	}
+	stack := filepath.Join(s.opt.DataDir, "stacks", m.Name, key)
 	if err := os.MkdirAll(stack, 0o750); err != nil {
 		return s.stepError(req, "préparation", err)
 	}
