@@ -168,7 +168,10 @@ stop_all() {
 down() {
   stop_all
   if command -v k3d >/dev/null 2>&1 && k3d cluster list "$CLUSTER" >/dev/null 2>&1; then
-    k3d cluster delete "$CLUSTER"
+    # k3d réécrit le kubeconfig courant à la suppression : on lui donne le
+    # fichier de la démo, pour que ~/.kube/config ne soit jamais touché.
+    mkdir -p "$ROOT/.kube"
+    KUBECONFIG="$CLUSTER_ACCESS" k3d cluster delete "$CLUSTER"
   fi
   rm -f "$CLUSTER_ACCESS" "$ARGO_TOKEN_FILE"
   rm -rf "$DEMO_DIR"
