@@ -103,7 +103,7 @@ ready() {
 
 Portail prêt ($1).
   Interface : http://localhost:$UI_PORT
-  API       : http://localhost:$API_PORT   (/healthz, /metrics, /api/catalog)
+  API       : http://localhost:$API_PORT   (/healthz, /readyz, /version, /metrics, /api/catalog)
   Journaux  : $RUN_DIR/portal.log
   Arrêt     : ./scripts/demo.sh $2
 MSG

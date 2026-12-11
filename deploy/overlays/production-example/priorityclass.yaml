@@ -1,0 +1,11 @@
+# Priorité basse, dédiée au portail. Valeur négative : sous la pression, le
+# portail est évincé avant toute charge de priorité normale (0). Sans
+# préemption : il n'évince jamais un autre pod pour se placer.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: infra-portal-low
+value: -100
+preemptionPolicy: Never
+globalDefault: false
+description: Portail d'infrastructure, outil interne. Cède sa place, n'en prend à personne.

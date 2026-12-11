@@ -64,3 +64,36 @@ func TestReadReturnsTheLastEntriesInOrder(t *testing.T) {
 		t.Fatalf("attendu b puis c, obtenu %+v", entries)
 	}
 }
+
+// Borne de ressources — disque : le journal tourne. Il ne dépasse jamais deux
+// fichiers de MaxBytes, et la lecture rend toujours les lignes les plus récentes.
+func TestGuardrailAuditFileIsBounded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	log, err := New(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.MaxBytes = 2000
+	for i := 0; i < 200; i++ {
+		log.Record("lea", "demande.planifiee", "20261210-120000-abcdef", OK, map[string]any{"n": i})
+	}
+	for _, file := range []string{path, path + ".1"} {
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatalf("%s : %v", filepath.Base(file), err)
+		}
+		if info.Size() > 2000 {
+			t.Fatalf("%s pèse %d octets, plus que la borne", filepath.Base(file), info.Size())
+		}
+	}
+	if matches, _ := filepath.Glob(path + "*"); len(matches) != 2 {
+		t.Fatalf("deux fichiers attendus, obtenu %v", matches)
+	}
+	entries, err := log.Read(3)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("lecture : %v (%d lignes)", err, len(entries))
+	}
+	if last := entries[len(entries)-1].Detail["n"]; last != float64(199) {
+		t.Fatalf("la dernière ligne doit être la plus récente, obtenu %v", last)
+	}
+}

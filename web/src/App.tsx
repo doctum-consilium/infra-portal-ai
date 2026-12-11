@@ -47,6 +47,13 @@ export function App() {
         if (!alive) return;
         setInfo(i);
         setModules(c);
+        // Derrière le proxy d'authentification, l'identité n'est pas saisie :
+        // c'est celle que le proxy a transmise.
+        if (i.require_user) {
+          void api.me().then((me) => {
+            if (alive) setUser(me.user);
+          });
+        }
       })
       .catch((e: unknown) => {
         if (alive) setError(e instanceof Error ? e.message : "Erreur inattendue");
@@ -117,7 +124,11 @@ export function App() {
           {info && <span className="badge">{info.gitops ? (info.argocd ? "GitOps + ArgoCD" : "GitOps sans sync") : "sans GitOps"}</span>}
           <label className="user">
             Utilisateur
-            <input value={user} onChange={(e) => setUser(e.target.value)} aria-label="Utilisateur" maxLength={64} />
+            {info?.require_user ? (
+              <output aria-label="Utilisateur">{user}</output>
+            ) : (
+              <input value={user} onChange={(e) => setUser(e.target.value)} aria-label="Utilisateur" maxLength={254} />
+            )}
           </label>
         </div>
       </header>
@@ -144,7 +155,7 @@ export function App() {
             <h2>Ou choisissez un module du catalogue</h2>
             <ul className="catalog">
               {modules.map((m) => (
-                <li key={m.name} className={m.name === selected ? "selected" : ""}>
+                <li key={m.name} className={[m.name === selected ? "selected" : "", m.available ? "" : "unavailable"].join(" ").trim()}>
                   <button
                     className="card"
                     onClick={() => {
@@ -156,6 +167,7 @@ export function App() {
                     <span className="badge small">{m.kind === "terraform" ? "Terraform" : "GitOps"}</span>
                     {!m.available && <span className="badge small warn">indisponible</span>}
                     <span className="desc">{m.description}</span>
+                    {!m.available && m.reason && <span className="reason">{m.reason}</span>}
                   </button>
                 </li>
               ))}

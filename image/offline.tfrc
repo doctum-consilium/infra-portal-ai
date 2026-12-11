@@ -1,0 +1,21 @@
+# Configuration CLI de Terraform embarquée dans l'image (TF_CLI_CONFIG_FILE).
+#
+# Terraform n'installe un fournisseur que depuis le miroir local, construit
+# avec l'image par scripts/mirror-providers.sh. La voie « direct » (le
+# registre public) est fermée pour tous les fournisseurs : le pod n'a besoin
+# d'aucune sortie vers Internet, et un fournisseur absent du miroir échoue
+# tout de suite au lieu d'attendre un téléchargement.
+#
+# En développement, laissez TF_CLI_CONFIG_FILE vide : Terraform télécharge
+# alors depuis le registre, comme d'habitude.
+provider_installation {
+  filesystem_mirror {
+    path    = "/app/terraform/providers"
+    include = ["*/*/*"]
+  }
+  direct {
+    exclude = ["*/*/*"]
+  }
+}
+
+disable_checkpoint = true

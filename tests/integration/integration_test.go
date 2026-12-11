@@ -57,6 +57,12 @@ func pluginCache(t *testing.T) string {
 
 func newRig(t *testing.T, withGit bool, allowDestroy bool) *rig {
 	t.Helper()
+	return newRigWith(t, withGit, allowDestroy, nil)
+}
+
+// newRigWith laisse un test ajuster les options du portail avant sa construction.
+func newRigWith(t *testing.T, withGit bool, allowDestroy bool, adjust func(*portal.Options)) *rig {
+	t.Helper()
 	for _, bin := range []string{"terraform", "tfsec", "conftest", "git"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			t.Fatalf("%s est requis pour les tests d'intégration", bin)
@@ -93,10 +99,14 @@ func newRig(t *testing.T, withGit bool, allowDestroy bool) *rig {
 	if repo != nil {
 		repo.Runner = r.runner
 	}
-	r.svc = portal.New(portal.Options{
+	options := portal.Options{
 		Catalog: cat, Store: history, Audit: journal, Tokens: confirm.NewStore(15*time.Minute, nil), Runner: r.runner, LLM: llm.Mock{},
 		DataDir: r.dataDir, PolicyDir: paths.PolicyDir, PluginCacheDir: r.cache, Repo: repo, AllowDestroy: allowDestroy,
-	})
+	}
+	if adjust != nil {
+		adjust(&options)
+	}
+	r.svc = portal.New(options)
 	return r
 }
 

@@ -59,6 +59,6 @@ describe("ModuleForm", () => {
   it("désactive l'envoi d'un module indisponible et dit pourquoi", () => {
     render(<ModuleForm module={webModule} onSubmit={() => {}} />);
     expect(screen.getByRole("button", { name: "Planifier la demande" })).toBeDisabled();
-    expect(screen.getByText(/Aucun dépôt GitOps/)).toBeInTheDocument();
+    expect(screen.getByText(/aucun dépôt n'est configuré sur ce portail \(GITOPS_REPO_URL\)/)).toBeInTheDocument();
   });
 });

@@ -1,0 +1,12 @@
+# /data : historique des demandes, états Terraform, journal d'audit, clone
+# GitOps. Le portail le borne lui-même (MAX_REQUESTS, WORKDIR_TTL_HOURS,
+# AUDIT_MAX_BYTES) ; 1 Gi laisse une large marge.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: infra-portal-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infra-portal
+  namespace: infra-portal
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  template:
+    spec:
+      priorityClassName: infra-portal-low
+      containers:
+        - name: portal
+          imagePullPolicy: IfNotPresent
+          env:
+            # L'identité vient d'oauth2-proxy, par le contrôleur d'ingress.
+            # Sans elle, l'API répond 401.
+            - name: TRUSTED_USER_HEADER
+              value: X-Auth-Request-Email
+            - name: REQUIRE_USER
+              value: "true"
+            # Bornes du portail. Ce sont les valeurs par défaut, écrites ici
+            # pour qu'elles se lisent et se règlent au même endroit.
+            - name: MAX_QUEUE
+              value: "4"
+            - name: COMMAND_TIMEOUT_SECONDS
+              value: "300"
+            - name: MAX_REQUESTS
+              value: "500"
+            - name: WORKDIR_TTL_HOURS
+              value: "24"
+            - name: RATE_LIMIT_PER_MINUTE
+              value: "60"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 1Gi
+      volumes:
+        - name: data
+          emptyDir: null
+          persistentVolumeClaim:
+            claimName: infra-portal-data

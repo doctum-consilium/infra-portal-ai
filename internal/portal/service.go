@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -64,6 +64,21 @@ type Options struct {
 	// Argo : synchronisation ArgoCD. nil ou sans serveur : commit seulement.
 	Argo *gitops.Argo
 
+	// TerraformCLIConfig : fichier de configuration CLI de Terraform. Dans
+	// l'image, il n'autorise que le miroir local des fournisseurs. Vide :
+	// Terraform télécharge depuis le registre (développement).
+	TerraformCLIConfig string
+
+	// MaxQueue : demandes qui peuvent attendre derrière la chaîne en cours.
+	MaxQueue int
+	// MaxRequests : demandes gardées dans l'historique.
+	MaxRequests int
+	// WorkdirTTL : âge au-delà duquel un dossier de travail est supprimé.
+	WorkdirTTL time.Duration
+	// BaseContext : annulé à l'arrêt forcé du portail. Il interrompt une
+	// livraison en cours. nil : jamais annulé.
+	BaseContext context.Context
+
 	DryRun       bool
 	AllowDestroy bool
 	Now          func() time.Time
@@ -75,12 +90,17 @@ type Service struct {
 	opt  Options
 	tf   *pipeline.Terraform
 	scan *pipeline.Scanner
-	// mu : une seule chaîne à la fois. Simple, et suffisant pour un MVP.
-	mu sync.Mutex
+	// gate : une seule chaîne à la fois, file d'attente bornée.
+	gate *gate
+	// closed : l'arrêt est demandé, plus aucune chaîne ne démarre.
+	closed atomic.Bool
 
-	requests  *prometheus.CounterVec
-	findings  *prometheus.CounterVec
-	decisions *prometheus.CounterVec
+	requests   *prometheus.CounterVec
+	findings   *prometheus.CounterVec
+	decisions  *prometheus.CounterVec
+	rejections *prometheus.CounterVec
+	purged     *prometheus.CounterVec
+	chains     *prometheus.HistogramVec
 }
 
 // New construit le service.
@@ -91,11 +111,24 @@ func New(opt Options) *Service {
 	if opt.PluginCacheDir == "" {
 		opt.PluginCacheDir = filepath.Join(opt.DataDir, "plugin-cache")
 	}
+	if opt.MaxQueue <= 0 {
+		opt.MaxQueue = DefaultMaxQueue
+	}
+	if opt.MaxRequests <= 0 {
+		opt.MaxRequests = DefaultMaxRequests
+	}
+	if opt.WorkdirTTL <= 0 {
+		opt.WorkdirTTL = DefaultWorkdirTTL
+	}
+	if opt.BaseContext == nil {
+		opt.BaseContext = context.Background()
+	}
 	s := &Service{
-		opt: opt,
+		opt:  opt,
+		gate: newGate(opt.MaxQueue),
 		tf: &pipeline.Terraform{
 			Runner: opt.Runner, PluginCacheDir: opt.PluginCacheDir,
-			ClusterAccessFile: opt.ClusterAccessFile,
+			ClusterAccessFile: opt.ClusterAccessFile, CLIConfigFile: opt.TerraformCLIConfig,
 		},
 		scan: &pipeline.Scanner{Runner: opt.Runner, PolicyDir: opt.PolicyDir, AllowDestroy: opt.AllowDestroy},
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -107,9 +140,29 @@ func New(opt Options) *Service {
 		decisions: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "infra_portal_decisions_total", Help: "Approbations et rejets, par issue.",
 		}, []string{"action", "outcome"}),
+		rejections: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "infra_portal_rejections_total", Help: "Requêtes refusées par une borne de ressources, par motif.",
+		}, []string{"reason"}),
+		purged: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "infra_portal_purged_total", Help: "Éléments supprimés du dossier de données par la purge, par genre.",
+		}, []string{"kind"}),
+		chains: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "infra_portal_chain_duration_seconds", Help: "Durée d'une chaîne (plan ou livraison), par issue.",
+			Buckets: []float64{0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600},
+		}, []string{"chain", "outcome"}),
 	}
 	if opt.Registry != nil {
-		opt.Registry.MustRegister(s.requests, s.findings, s.decisions)
+		opt.Registry.MustRegister(s.requests, s.findings, s.decisions, s.rejections, s.purged, s.chains,
+			prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+				Name: "infra_portal_queue_depth", Help: "Demandes qui attendent leur tour derrière la chaîne en cours.",
+			}, func() float64 { return float64(s.gate.depth()) }),
+			prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+				Name: "infra_portal_chain_running", Help: "1 si une chaîne tourne, 0 sinon.",
+			}, func() float64 { return float64(s.gate.busy()) }),
+			prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+				Name: "infra_portal_queue_capacity", Help: "Taille maximale de la file d'attente (MAX_QUEUE).",
+			}, func() float64 { return float64(opt.MaxQueue) }),
+		)
 	}
 	return s
 }
@@ -117,8 +170,9 @@ func New(opt Options) *Service {
 // ModuleInfo est un module du catalogue et sa disponibilité sur ce portail.
 type ModuleInfo struct {
 	*catalog.Module
-	Available         bool   `json:"available"`
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
+	Available bool `json:"available"`
+	// Reason : pourquoi le module est indisponible ici.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Catalog rend les modules et dit lesquels sont utilisables ici.
@@ -126,7 +180,7 @@ func (s *Service) Catalog() []ModuleInfo {
 	var out []ModuleInfo
 	for _, m := range s.opt.Catalog.List() {
 		reason := s.unavailable(m)
-		out = append(out, ModuleInfo{Module: m, Available: reason == "", UnavailableReason: reason})
+		out = append(out, ModuleInfo{Module: m, Available: reason == "", Reason: reason})
 	}
 	return out
 }
@@ -134,9 +188,9 @@ func (s *Service) Catalog() []ModuleInfo {
 func (s *Service) unavailable(m *catalog.Module) string {
 	switch {
 	case m.Kind == catalog.KindManifests && s.opt.Repo == nil:
-		return "Aucun dépôt GitOps n'est configuré (GITOPS_REPO_URL)."
+		return "Ce module livre par GitOps : aucun dépôt n'est configuré sur ce portail (GITOPS_REPO_URL)."
 	case m.RequiresCluster && s.opt.ClusterAccessFile == "":
-		return "Ce module a besoin d'un cluster : aucun accès n'est configuré (TF_KUBECONFIG)."
+		return "Ce module a besoin d'un cluster : aucun accès n'est configuré sur ce portail (TF_KUBECONFIG)."
 	}
 	return ""
 }
@@ -159,8 +213,10 @@ type Planned struct {
 // Submit valide, assemble, planifie et analyse une demande. Rien n'est
 // livré : au mieux, la demande attend une approbation.
 func (s *Service) Submit(ctx context.Context, actor string, sub Submission) (*Planned, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.enter(ctx); err != nil {
+		return nil, err
+	}
+	defer s.gate.leave()
 
 	req := s.newRequest(actor)
 	req.Source = "formulaire"
@@ -190,6 +246,7 @@ func (s *Service) Submit(ctx context.Context, actor string, sub Submission) (*Pl
 
 // plan lance la chaîne d'une demande déjà validée, puis fixe son état.
 func (s *Service) plan(ctx context.Context, actor string, req *model.Request, m *catalog.Module) (*Planned, error) {
+	started := time.Now()
 	ctx = runner.WithRequestID(ctx, req.ID)
 	req.ModuleVersion, req.Kind, req.StackKey = m.Version, string(m.Kind), m.StackKey(req.Params)
 
@@ -233,11 +290,13 @@ func (s *Service) plan(ctx context.Context, actor string, req *model.Request, m 
 		return nil, err
 	}
 	s.requests.WithLabelValues(req.Module, string(req.Status)).Inc()
+	s.chains.WithLabelValues("plan", string(req.Status)).Observe(time.Since(started).Seconds())
 	s.opt.Audit.Record(actor, "demande.planifiee", req.ID, audit.OK, map[string]any{
 		"module": req.Module, "params": req.Params, "status": req.Status, "source": req.Source,
 		"fingerprint": req.Fingerprint, "summary": req.Summary, "blocking": req.Blocking,
 		"findings": len(req.Findings), "rollback_of": req.RollbackOf,
 	})
+	s.sweep()
 	return out, nil
 }
 
@@ -248,7 +307,16 @@ func (s *Service) refuse(req *model.Request, actor string, reasons ...string) (*
 	}
 	s.requests.WithLabelValues("refuse", string(req.Status)).Inc()
 	s.opt.Audit.Record(actor, "demande.refusee", req.ID, audit.Refused, map[string]any{"module": req.Module, "errors": reasons})
+	s.sweep()
 	return &Planned{Request: req}, nil
+}
+
+// sweep lance la purge après chaque demande enregistrée : le dossier de
+// données ne dépasse jamais ses bornes. Un échec est journalisé, pas rendu.
+func (s *Service) sweep() {
+	if err := s.housekeep(); err != nil {
+		s.opt.Audit.Record("portail", "purge", "", audit.Error, map[string]any{"error": err.Error()})
+	}
 }
 
 func (s *Service) workdir(id string) string {
@@ -260,7 +328,12 @@ func (s *Service) workdir(id string) string {
 // analyse, pas d'approbation.
 func (s *Service) planTerraform(ctx context.Context, req *model.Request, m *catalog.Module) bool {
 	dir := s.workdir(req.ID)
-	stack := filepath.Join(s.opt.DataDir, "stacks", m.Name, filepath.FromSlash(req.StackKey))
+	// Défense en profondeur : même validée en amont, une clé ne sort jamais du dossier de données.
+	key := filepath.FromSlash(req.StackKey)
+	if !filepath.IsLocal(key) || !filepath.IsLocal(m.Name) {
+		return s.stepError(req, "préparation", fmt.Errorf("clé d'état refusée : %q", req.StackKey))
+	}
+	stack := filepath.Join(s.opt.DataDir, "stacks", m.Name, key)
 	if err := os.MkdirAll(stack, 0o750); err != nil {
 		return s.stepError(req, "préparation", err)
 	}
@@ -386,9 +459,13 @@ func (s *Service) stepError(req *model.Request, name string, err error) bool {
 // Approve est le second temps : un humain rend le jeton reçu avec le plan.
 // Le jeton est vérifié contre l'empreinte recalculée de ce qui va être livré.
 func (s *Service) Approve(ctx context.Context, actor, id, token string) (*model.Request, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ctx = runner.WithRequestID(ctx, id)
+	if err := s.enter(ctx); err != nil {
+		return nil, err
+	}
+	defer s.gate.leave()
+	started := time.Now()
+	ctx, cancel := s.deliveryContext(runner.WithRequestID(ctx, id))
+	defer cancel()
 
 	req, err := s.get(id)
 	if err != nil {
@@ -438,6 +515,7 @@ func (s *Service) Approve(ctx context.Context, actor, id, token string) (*model.
 		}
 	}
 	s.decisions.WithLabelValues("approbation", outcome).Inc()
+	s.chains.WithLabelValues("livraison", outcome).Observe(time.Since(started).Seconds())
 	s.opt.Audit.Record(actor, "demande.livree", id, outcome, map[string]any{
 		"module": req.Module, "kind": req.Kind, "fingerprint": req.Fingerprint, "commit": req.Commit,
 		"sync": req.Sync, "destructive": req.Destructive, "rollback_of": req.RollbackOf, "errors": req.Errors,
@@ -501,9 +579,11 @@ func (s *Service) deliver(ctx context.Context, req *model.Request) error {
 }
 
 // Reject : un humain refuse la demande. Le jeton en attente est détruit.
-func (s *Service) Reject(_ context.Context, actor, id string) (*model.Request, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) Reject(ctx context.Context, actor, id string) (*model.Request, error) {
+	if err := s.enter(ctx); err != nil {
+		return nil, err
+	}
+	defer s.gate.leave()
 	req, err := s.get(id)
 	if err != nil {
 		return nil, err
@@ -529,8 +609,10 @@ func (s *Service) Reject(_ context.Context, actor, id string) (*model.Request, e
 // Voie GitOps : `git revert` du commit. Voie Terraform : nouvelle application
 // des paramètres de la version précédente.
 func (s *Service) Rollback(ctx context.Context, actor, id string) (*Planned, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.enter(ctx); err != nil {
+		return nil, err
+	}
+	defer s.gate.leave()
 	deny := func(status int, reason string) (*Planned, error) {
 		s.opt.Audit.Record(actor, "retour_arriere.refuse", id, audit.Refused, map[string]any{"reason": reason})
 		return nil, fail(status, "%s", reason)

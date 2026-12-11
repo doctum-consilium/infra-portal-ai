@@ -56,7 +56,7 @@ export function ModuleForm({ module, initial, busy, onSubmit }: Props) {
       <button type="submit" className="primary" disabled={busy || !module.available}>
         {busy ? "Planification en cours…" : "Planifier la demande"}
       </button>
-      {!module.available && <p className="error">{module.unavailable_reason}</p>}
+      {!module.available && <p className="error">{module.reason}</p>}
     </form>
   );
 }

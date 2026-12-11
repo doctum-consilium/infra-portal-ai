@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/doctum-consilium/infra-portal-ai/internal/model"
 )
@@ -25,12 +27,25 @@ type Store interface {
 	Get(id string) (*model.Request, error)
 	// List rend les demandes, de la plus récente à la plus ancienne.
 	List() ([]*model.Request, error)
+	// IDs rend les identifiants, du plus ancien au plus récent, sans lire les demandes.
+	IDs() ([]string, error)
+	// Delete supprime une demande. Une demande absente n'est pas une erreur.
+	Delete(id string) error
 }
 
 var idRe = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$`)
 
 // ValidID dit si id a la forme d'un identifiant de demande.
 func ValidID(id string) bool { return idRe.MatchString(id) }
+
+// IDTime relit la date de création inscrite dans un identifiant.
+func IDTime(id string) (time.Time, bool) {
+	if !ValidID(id) {
+		return time.Time{}, false
+	}
+	t, err := time.Parse("20060102-150405", id[:15])
+	return t, err == nil
+}
 
 // File range chaque demande dans <dir>/<id>.json.
 type File struct {
@@ -93,6 +108,38 @@ func (f *File) List() ([]*model.Request, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out, nil
+}
+
+// IDs liste les noms de fichiers : l'identifiant commence par la date, donc
+// l'ordre alphabétique est l'ordre d'arrivée.
+func (f *File) IDs() ([]string, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	entries, err := os.ReadDir(f.dir)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && ValidID(id) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+// Delete supprime le fichier d'une demande.
+func (f *File) Delete(id string) error {
+	if !ValidID(id) {
+		return ErrNotFound
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := os.Remove(filepath.Join(f.dir, id+".json")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func (f *File) read(path string) (*model.Request, error) {

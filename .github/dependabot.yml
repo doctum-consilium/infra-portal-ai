@@ -1,0 +1,33 @@
+# Mises à jour proposées chaque semaine, une famille par écosystème.
+# Les outils épinglés dans scripts/install-tools.sh (terraform, tfsec,
+# conftest, argocd…) et les fournisseurs Terraform du catalogue ne sont pas
+# couverts par Dependabot : leur montée de version se fait à la main, voir
+# SECURITY.md.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      go:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

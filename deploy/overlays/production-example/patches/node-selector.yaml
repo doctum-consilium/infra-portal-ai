@@ -1,0 +1,12 @@
+# Place le portail sur les nœuds prévus pour les outils internes. Remplacez
+# l'étiquette par celle de votre cluster, ou retirez ce patch.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infra-portal
+  namespace: infra-portal
+spec:
+  template:
+    spec:
+      nodeSelector:
+        node-role.example.invalid/tools: "true"

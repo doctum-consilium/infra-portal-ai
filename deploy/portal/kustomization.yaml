@@ -1,5 +1,10 @@
-# Déploiement du portail dans k3s, en voie GitOps.
+# Base du déploiement du portail dans k3s : un seul pod, non root, racine en
+# lecture seule, ressources bornées, sondes /healthz et /readyz.
 # Il n'y a ni Role ni RoleBinding : le portail n'a aucun droit sur le cluster.
+#
+#   kustomize build deploy/portal
+#
+# Pour la production, partez de deploy/overlays/production-example.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: infra-portal
