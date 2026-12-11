@@ -5,7 +5,11 @@
 // kubectl. Le portail, lui, n'utilise jamais kubectl.
 //
 //	./scripts/demo.sh up
-//	KUBECONFIG=$PWD/.kube/demo.yaml go test -tags e2e -count=1 ./tests/e2e/
+//	go test -tags e2e -count=1 ./tests/e2e/
+//
+// Le test n'utilise que le fichier .kube/demo.yaml du dépôt, et refuse de
+// tourner si ce fichier ne désigne pas le cluster k3d de la démo. Il ne
+// retombe jamais sur le kubeconfig de la personne qui le lance.
 package e2e
 
 import (
@@ -27,7 +31,23 @@ var (
 	portalURL = env("PORTAL_URL", "http://localhost:18082")
 	argoAddr  = env("ARGOCD_SERVER", "localhost:18084")
 	root      = repoRoot()
+	// kubeconfig est toujours celui de la démo, jamais celui de l'utilisateur.
+	kubeconfig = filepath.Join(root, ".kube", "demo.yaml")
 )
+
+const demoContext = "k3d-portal-demo"
+
+func TestMain(m *testing.M) {
+	if _, err := os.Stat(kubeconfig); err != nil {
+		fmt.Fprintln(os.Stderr, "kubeconfig de démo introuvable : lancez ./scripts/demo.sh up")
+		os.Exit(1)
+	}
+	if ctx, err := kubectl("config", "current-context"); err != nil || ctx != demoContext {
+		fmt.Fprintf(os.Stderr, "refus : le contexte est « %s », attendu « %s »\n", ctx, demoContext)
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
 
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -134,7 +154,9 @@ func rollback(t *testing.T, id string) planned {
 
 // kubectl est l'outil du test, pas du portail.
 func kubectl(args ...string) (string, error) {
-	out, err := exec.Command("kubectl", args...).CombinedOutput()
+	cmd := exec.Command("kubectl", append([]string{"--kubeconfig", kubeconfig}, args...)...)
+	cmd.Env = append(os.Environ(), "KUBECONFIG="+kubeconfig)
+	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 
