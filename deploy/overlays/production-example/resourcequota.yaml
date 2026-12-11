@@ -1,0 +1,21 @@
+# Plafond du namespace entier : la place d'un pod du portail, pas davantage.
+# Même une erreur de manifeste (réplicas, limites) ne peut pas prendre plus au
+# cluster : l'API refuse le pod en trop.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: infra-portal
+spec:
+  hard:
+    pods: "1"
+    requests.cpu: 50m
+    requests.memory: 128Mi
+    requests.ephemeral-storage: 64Mi
+    limits.cpu: 500m
+    limits.memory: 512Mi
+    limits.ephemeral-storage: 1Gi
+    persistentvolumeclaims: "1"
+    requests.storage: 1Gi
+    services: "1"
+    services.loadbalancers: "0"
+    services.nodeports: "0"

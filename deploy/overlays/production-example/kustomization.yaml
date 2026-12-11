@@ -1,0 +1,33 @@
+# Exemple de déploiement en production, dans un cluster k3s partagé.
+#
+# Tout y est générique : remplacez le registre, le nom d'hôte, l'adresse du
+# proxy d'authentification et l'étiquette de nœud par les vôtres.
+#
+#   kustomize build deploy/overlays/production-example
+#
+# Ce que l'exemple garantit, et que deploy/deploy_test.go vérifie :
+#   - un seul pod, stratégie Recreate, priorité basse sans préemption ;
+#   - requests 50m / 128Mi, limits 500m / 512Mi / 1Gi de stockage éphémère ;
+#   - un quota de namespace taillé pour ce pod et rien d'autre ;
+#   - aucun droit sur le cluster, aucun privilège, racine en lecture seule ;
+#   - réseau : tout refusé, sauf l'entrée depuis le contrôleur d'ingress et le DNS.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: infra-portal
+resources:
+  - ../../portal
+  - priorityclass.yaml
+  - resourcequota.yaml
+  - limitrange.yaml
+  - pvc.yaml
+  - networkpolicy-default-deny.yaml
+  - ingress.yaml
+patches:
+  - path: patches/deployment.yaml
+  - path: patches/node-selector.yaml
+  - path: patches/networkpolicy.yaml
+images:
+  # Épinglez une version publiée, ou mieux son empreinte (digest: sha256:…).
+  - name: infra-portal-ai
+    newName: registry.example.invalid/infra-portal-ai
+    newTag: "1.0.0"

@@ -1,0 +1,32 @@
+# Entrée d'exemple, pour ingress-nginx avec oauth2-proxy. Chaque requête est
+# d'abord présentée à oauth2-proxy (auth-url). S'il l'accepte, nginx copie
+# l'adresse e-mail qu'il rend dans l'en-tête X-Auth-Request-Email de la
+# requête transmise au portail, en écrasant ce que le client aurait envoyé.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: infra-portal
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: "https://auth.example.invalid/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "https://auth.example.invalid/oauth2/start?rd=$scheme://$host$escaped_request_uri"
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-Email"
+    # Même borne que MAX_BODY_BYTES : nginx refuse avant le portail.
+    nginx.ingress.kubernetes.io/proxy-body-size: "64k"
+    # Une chaîne plan + analyse peut durer plusieurs minutes.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [portal.example.invalid]
+      secretName: infra-portal-tls
+  rules:
+    - host: portal.example.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: infra-portal
+                port:
+                  name: http

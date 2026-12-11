@@ -10,6 +10,7 @@ spec:
   replicas: 1
   strategy:
     type: Recreate
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: infra-portal
@@ -20,6 +21,10 @@ spec:
     spec:
       serviceAccountName: infra-portal
       automountServiceAccountToken: false
+      enableServiceLinks: false
+      # À SIGTERM, la chaîne en cours a 25 s pour finir (SHUTDOWN_GRACE_SECONDS),
+      # puis 10 s pour enregistrer son échec : le kubelet attend plus longtemps.
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -41,6 +46,10 @@ spec:
               value: "false"
             - name: LLM_MODE
               value: mock
+            # Plafond souple du tas Go du portail. Les processus terraform,
+            # eux, sont bornés par la limite mémoire du conteneur.
+            - name: GOMEMLIMIT
+              value: 96MiB
             # Voie GitOps seulement : pas de TF_KUBECONFIG, donc aucun accès au cluster.
             - name: GITOPS_REPO_URL
               valueFrom:
@@ -58,21 +67,35 @@ spec:
                   name: infra-portal-argocd
                   key: token
                   optional: true
-          readinessProbe:
+          # Vivant : le processus répond. Prêt : catalogue chargé, outils
+          # présents, /data inscriptible, pas d'arrêt en cours.
+          startupProbe:
             httpGet:
               path: /healthz
               port: http
+            periodSeconds: 2
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
           resources:
             requests:
               cpu: 50m
               memory: 128Mi
+              ephemeral-storage: 64Mi
             limits:
-              cpu: "1"
+              cpu: 500m
               memory: 512Mi
+              ephemeral-storage: 1Gi
           securityContext:
             privileged: false
             allowPrivilegeEscalation: false
@@ -85,8 +108,12 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
-        # Éphémère dans ce MVP : voir « Limites » dans le README.
+        # Éphémère dans cette base : l'historique et les états Terraform
+        # partent avec le pod. L'exemple de production monte un volume
+        # persistant à la place (deploy/overlays/production-example).
         - name: data
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 512Mi
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi

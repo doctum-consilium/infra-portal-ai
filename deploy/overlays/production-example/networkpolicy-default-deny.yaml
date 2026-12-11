@@ -1,0 +1,9 @@
+# Tout est refusé dans le namespace, en entrée comme en sortie. La politique
+# « infra-portal » rouvre ensuite le strict nécessaire.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

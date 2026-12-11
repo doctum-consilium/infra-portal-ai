@@ -1,0 +1,24 @@
+# Valeurs par défaut et maximum par conteneur : un conteneur ajouté sans
+# limites reçoit celles-ci, et aucun ne peut en demander plus.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: infra-portal
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 64Mi
+      default:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 1Gi
+      max:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 1Gi
+    - type: PersistentVolumeClaim
+      max:
+        storage: 1Gi

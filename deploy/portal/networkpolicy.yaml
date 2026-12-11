@@ -1,6 +1,9 @@
 # Entrées : seulement depuis le namespace du portail (un proxy d'authentification
-# s'y place). Sorties : DNS, HTTPS (dépôt Git, ArgoCD, registre des providers).
+# s'y place). Sorties : DNS, HTTPS et SSH (dépôt Git, ArgoCD). Les fournisseurs
+# Terraform sont dans l'image : aucune sortie vers un registre n'est nécessaire.
 # Le port 6443 de l'API Kubernetes n'est pas ouvert.
+# L'exemple de production remplace cette politique par « tout refusé sauf
+# l'entrée depuis le contrôleur d'ingress et le DNS ».
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
