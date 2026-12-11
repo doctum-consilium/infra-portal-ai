@@ -15,3 +15,6 @@ spec:
       recurse: true
   destination:
     server: https://kubernetes.default.svc
+    # Namespace par défaut exigé par le projet. Il ne sert pas : chaque
+    # manifeste du portail nomme son namespace, et une politique l'impose.
+    namespace: team-unassigned
