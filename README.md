@@ -248,7 +248,7 @@ Ce dépôt est un début d'industrialisation, pas un produit fini. Il peut tourn
 | L'exemple de production ferme toutes les sorties | Seul le module hermétique y est utilisable. La voie GitOps demande d'ouvrir une sortie vers le dépôt Git et ArgoCD, à écrire soi-même | Exemple GitOps complet, avec ses règles de sortie |
 | Pas de suppression par l'outil | Le portail ne détruit pas un objet Terraform. Le retour arrière d'une première version est refusé | Demande de suppression dédiée, avec dérogation nominative |
 | Retour arrière de la dernière livraison seulement | Pour revenir deux versions en arrière, il faut deux retours. La purge garde les deux dernières livraisons de chaque objet | Choix d'une version cible dans l'historique |
-| Image de 795 Mo, `amd64` seulement | Les outils d'analyse et les fournisseurs pèsent lourd | Image multi-architecture, outils allégés |
+| Image de 806 Mo, `amd64` seulement | Les outils d'analyse et les fournisseurs pèsent lourd | Image multi-architecture, outils allégés |
 | Consommation mesurée sur un seul module | Le pic mémoire (66 Mio) est mesuré sur `service-record`. Celui de `team-namespace`, dont le fournisseur est plus gros, ne l'est pas en conteneur | Mesure par module, publiée avec chaque version |
 | Manifestes non validés contre le schéma Kubernetes | Une erreur de gabarit n'apparaît qu'à la synchronisation | Ajouter `kubeconform` au pipeline |
 | Faux modèle par mots-clés | Le mode `mock` ne comprend que des phrases proches des exemples | Sans objet : il sert aux tests et à la démo |

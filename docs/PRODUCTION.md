@@ -44,7 +44,7 @@ Mesures faites le 11/12/2026 sur l'image construite par ce dépôt, lancée avec
 | Mémoire pendant plan + apply, dans le pod | pic de 60 Mio | `memory.peak` du cgroup du pod, cluster k3d |
 | Durée d'une chaîne plan + analyse, à 0,5 cœur | environ 4 s, dont 2,5 s pour `tfsec` | durées des étapes rendues par l'API |
 | Disque après une demande livrée | 64 Kio dans `/data` | `du -sh /data` |
-| Taille de l'image | 795 Mo | `docker image inspect` |
+| Taille de l'image | 806 Mo | `docker image inspect` |
 
 Les requests (CPU 50m, mémoire 128Mi) couvrent le repos avec une large marge. Les limits (CPU 500m, mémoire 512Mi) laissent huit fois le pic mesuré.
 
