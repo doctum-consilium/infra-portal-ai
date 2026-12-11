@@ -3,8 +3,13 @@ package runner
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 var testPaths = Paths{
@@ -183,5 +188,60 @@ func TestExecReportsExitCodeWithoutError(t *testing.T) {
 	}
 	if _, err := (Exec{}).Run(context.Background(), Command{Bin: "binaire-qui-n-existe-pas", Dir: t.TempDir()}); err == nil {
 		t.Fatal("un binaire absent doit rendre une erreur")
+	}
+}
+
+// Borne de ressources — délai : à l'échéance, la commande ET ses enfants sont
+// tués. Sans groupe de processus, le `sleep` lancé par le shell survivrait.
+func TestExecKillsTheWholeProcessGroupOnTimeout(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "enfant.pid")
+	// Le shell n'est ici qu'un moyen de fabriquer un enfant ; Exec est appelé
+	// sans la liste blanche, qui le refuserait.
+	script := `sleep 300 & echo $! > "$1"; wait`
+	start := time.Now()
+	res, err := Exec{Timeout: 300 * time.Millisecond}.Run(context.Background(), Command{Bin: "sh", Args: []string{"-c", script, "sh", pidFile}, Dir: dir})
+	if !errors.Is(err, ErrTimeout) || res.ExitCode != -1 {
+		t.Fatalf("attendu ErrTimeout, obtenu %v (code %d)", err, res.ExitCode)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("la commande n'a pas été tuée à l'échéance : %s", elapsed)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatalf("l'enfant %d a survécu à l'échéance", pid)
+}
+
+func TestExecKillsTheCommandWhenTheContextIsCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	start := time.Now()
+	_, err := Exec{}.Run(ctx, Command{Bin: "sleep", Args: []string{"300"}, Dir: t.TempDir()})
+	if err == nil || errors.Is(err, ErrTimeout) || time.Since(start) > 5*time.Second {
+		t.Fatalf("attendu une annulation rapide, obtenu %v après %s", err, time.Since(start))
+	}
+}
+
+// Borne de ressources — mémoire : la sortie gardée est plafonnée.
+func TestExecCapsTheOutputKeptInMemory(t *testing.T) {
+	res, err := Exec{}.Run(context.Background(), Command{Bin: "head", Args: []string{"-c", "9000000", "/dev/zero"}, Dir: t.TempDir()})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("head : %v (code %d)", err, res.ExitCode)
+	}
+	if len(res.Stdout) != maxOutput || !res.Truncated {
+		t.Fatalf("sortie de %d octets, tronquée=%v ; attendu %d octets tronqués", len(res.Stdout), res.Truncated, maxOutput)
 	}
 }

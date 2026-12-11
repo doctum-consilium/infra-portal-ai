@@ -11,8 +11,19 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"syscall"
 	"time"
 )
+
+// DefaultTimeout borne une commande quand aucun délai n'est réglé.
+const DefaultTimeout = 5 * time.Minute
+
+// maxOutput borne chaque flux de sortie gardé en mémoire. Au-delà, la suite
+// est jetée : une commande bavarde ne peut pas remplir la mémoire du pod.
+const maxOutput = 8 << 20
+
+// ErrTimeout signale une commande tuée à l'échéance de son délai.
+var ErrTimeout = errors.New("délai dépassé")
 
 // Command décrit un appel : un binaire, ses arguments, un dossier de travail.
 type Command struct {
@@ -29,6 +40,8 @@ type Result struct {
 	Stderr   string
 	ExitCode int
 	Duration time.Duration
+	// Truncated : une sortie a dépassé la borne et a été coupée.
+	Truncated bool
 }
 
 // Runner lance une commande.
@@ -82,15 +95,35 @@ func (g *Guarded) Run(ctx context.Context, cmd Command) (Result, error) {
 
 // Exec lance réellement les programmes, sans shell, avec un environnement réduit.
 type Exec struct {
-	// Timeout borne chaque commande.
+	// Timeout borne chaque commande. Zéro : DefaultTimeout.
 	Timeout time.Duration
 }
 
-// Run exécute le binaire directement (execve), jamais par `sh -c`.
+// capped garde au plus max octets ; le reste est compté, puis jeté.
+type capped struct {
+	buf     bytes.Buffer
+	max     int
+	dropped bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); room < len(p) {
+		c.dropped = true
+		if room > 0 {
+			c.buf.Write(p[:room])
+		}
+		return len(p), nil
+	}
+	return c.buf.Write(p)
+}
+
+// Run exécute le binaire directement (execve), jamais par `sh -c`. À
+// l'échéance du délai, ou si le contexte est annulé, le processus et tous ses
+// enfants sont tués : la commande tourne dans son propre groupe de processus.
 func (e Exec) Run(ctx context.Context, cmd Command) (Result, error) {
 	timeout := e.Timeout
-	if timeout == 0 {
-		timeout = 5 * time.Minute
+	if timeout <= 0 {
+		timeout = DefaultTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -102,6 +135,12 @@ func (e Exec) Run(ctx context.Context, cmd Command) (Result, error) {
 	// #nosec G204 -- binaire et arguments ont passé la liste blanche (Guarded), sans shell.
 	c := exec.CommandContext(ctx, path, cmd.Args...)
 	c.Dir = cmd.Dir
+	// Un groupe de processus par commande : terraform lance ses fournisseurs,
+	// git lance ssh. Tuer le groupe ne laisse aucun orphelin.
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
+	// Un enfant qui aurait gardé la sortie ouverte ne retient pas le portail.
+	c.WaitDelay = 5 * time.Second
 	// Environnement minimal : le processus ne voit pas les secrets du portail.
 	c.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8"}
 	keys := make([]string, 0, len(cmd.Env))
@@ -112,19 +151,25 @@ func (e Exec) Run(ctx context.Context, cmd Command) (Result, error) {
 	for _, k := range keys {
 		c.Env = append(c.Env, k+"="+cmd.Env[k])
 	}
-	var stdout, stderr bytes.Buffer
-	c.Stdout, c.Stderr = &stdout, &stderr
+	stdout, stderr := &capped{max: maxOutput}, &capped{max: maxOutput}
+	c.Stdout, c.Stderr = stdout, stderr
 
 	start := time.Now()
 	err = c.Run()
-	res := Result{Stdout: stdout.String(), Stderr: stderr.String(), Duration: time.Since(start)}
+	res := Result{
+		Stdout: stdout.buf.String(), Stderr: stderr.buf.String(), Duration: time.Since(start),
+		Truncated: stdout.dropped || stderr.dropped,
+	}
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
 		return res, nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		res.ExitCode = -1
+		return res, fmt.Errorf("%s : %w (%s), processus tué", cmd.Bin, ErrTimeout, timeout)
 	case ctx.Err() != nil:
 		res.ExitCode = -1
-		return res, fmt.Errorf("%s : délai dépassé (%s)", cmd.Bin, timeout)
+		return res, fmt.Errorf("%s : annulée, processus tué", cmd.Bin)
 	case errors.As(err, &exitErr):
 		res.ExitCode = exitErr.ExitCode()
 		return res, nil
