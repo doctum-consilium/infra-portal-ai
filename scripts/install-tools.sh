@@ -10,7 +10,7 @@ set -eu
 
 DEST="${1:?usage : install-tools.sh DOSSIER [outil…]}"
 shift
-TOOLS="${*:-terraform tfsec conftest opa argocd golangci-lint}"
+TOOLS="${*:-terraform tfsec conftest opa argocd golangci-lint kustomize trivy}"
 
 TERRAFORM_VERSION=1.16.4
 TERRAFORM_SHA256=dc94af0eef1147718ad7c8daea792ed199e3e0492eec180d0adafa2a65a879df
@@ -24,6 +24,10 @@ ARGOCD_VERSION=3.4.4
 ARGOCD_SHA256=b93c312956880c9597a246a7d1e705fbb7ee7f19c5229affdec99b26d5663e09
 GOLANGCI_VERSION=2.16.0
 GOLANGCI_SHA256=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+KUSTOMIZE_VERSION=5.8.3
+KUSTOMIZE_SHA256=cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
+TRIVY_VERSION=0.77.0
+TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 
 mkdir -p "$DEST"
 WORK="$(mktemp -d)"
@@ -58,6 +62,14 @@ for tool in $TOOLS; do
       fetch "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/golangci-lint-${GOLANGCI_VERSION}-linux-amd64.tar.gz" "$GOLANGCI_SHA256" golangci.tar.gz
       tar -xzf "$WORK/golangci.tar.gz" -C "$WORK"
       install -m 755 "$WORK/golangci-lint-${GOLANGCI_VERSION}-linux-amd64/golangci-lint" "$DEST/golangci-lint" ;;
+    kustomize)
+      fetch "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" "$KUSTOMIZE_SHA256" kustomize.tar.gz
+      tar -xzf "$WORK/kustomize.tar.gz" -C "$WORK" kustomize
+      install -m 755 "$WORK/kustomize" "$DEST/kustomize" ;;
+    trivy)
+      fetch "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" "$TRIVY_SHA256" trivy.tar.gz
+      tar -xzf "$WORK/trivy.tar.gz" -C "$WORK" trivy
+      install -m 755 "$WORK/trivy" "$DEST/trivy" ;;
     *)
       echo "Outil inconnu : $tool" >&2
       exit 2 ;;
