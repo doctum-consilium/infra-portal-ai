@@ -25,7 +25,8 @@ export interface Module {
   kind: "terraform" | "manifests";
   params: Param[];
   available: boolean;
-  unavailable_reason?: string;
+  // reason : pourquoi le module est indisponible sur ce portail.
+  reason?: string;
 }
 
 export interface Info {
@@ -36,6 +37,13 @@ export interface Info {
   cluster: boolean;
   allow_destroy: boolean;
   token_ttl_seconds: number;
+  // require_user : l'identité vient du proxy d'authentification.
+  require_user?: boolean;
+}
+
+export interface Me {
+  user: string;
+  authenticated: boolean;
 }
 
 export interface Step {
@@ -144,6 +152,7 @@ async function call<T>(method: string, path: string, user: string, body?: unknow
 
 export const api = {
   info: (user: string) => call<Info>("GET", "/api/info", user),
+  me: () => call<Me>("GET", "/api/me", ""),
   catalog: (user: string) => call<Module[]>("GET", "/api/catalog", user),
   interpret: (user: string, text: string) => call<Interpretation>("POST", "/api/interpret", user, { text }),
   submit: (user: string, module: string, params: Params, prompt?: string) =>

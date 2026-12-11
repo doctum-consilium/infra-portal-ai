@@ -387,3 +387,20 @@ tr.outcome-erreur td {
   font-weight: 600;
   margin-bottom: 0.6rem;
 }
+
+/* Module indisponible sur ce portail : grisé, avec la raison. */
+.catalog .unavailable .card {
+  opacity: 0.6;
+  background: repeating-linear-gradient(135deg, transparent, transparent 8px, rgba(127, 127, 127, 0.08) 8px, rgba(127, 127, 127, 0.08) 16px);
+}
+
+.catalog .card .reason {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
+.user output {
+  font-weight: 600;
+}

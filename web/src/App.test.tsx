@@ -132,4 +132,32 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Approuver et livrer" })).toBeDisabled();
     expect(calls.some((c) => c.path.endsWith("/approve"))).toBe(false);
   });
+
+  it("grise un module indisponible et affiche la raison donnée par l'API", async () => {
+    fakeBackend(base);
+    render(<App />);
+    const card = await screen.findByRole("button", { name: /Application web/ });
+    expect(card.closest("li")).toHaveClass("unavailable");
+    expect(card).toHaveTextContent("indisponible");
+    expect(card).toHaveTextContent("aucun dépôt n'est configuré sur ce portail (GITOPS_REPO_URL)");
+    // Le module disponible, lui, n'est ni grisé ni annoté.
+    const available = screen.getByRole("button", { name: /Namespace d'équipe/ });
+    expect(available.closest("li")).not.toHaveClass("unavailable");
+    expect(available).not.toHaveTextContent("indisponible");
+
+    // Le formulaire s'ouvre pour lecture, mais l'envoi est impossible.
+    await userEvent.setup().click(card);
+    expect(screen.getByRole("button", { name: "Planifier la demande" })).toBeDisabled();
+  });
+
+  it("affiche l'identité transmise par le proxy, sans champ de saisie", async () => {
+    fakeBackend({
+      ...base,
+      "GET /api/info": { body: { ...info, require_user: true } },
+      "GET /api/me": { body: { user: "lea.martin@example.com", authenticated: true } },
+    });
+    render(<App />);
+    expect(await screen.findByText("lea.martin@example.com")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Utilisateur" })).toBeNull();
+  });
 });

@@ -22,7 +22,7 @@ export const webModule: Module = {
   version: "1.0.0",
   kind: "manifests",
   available: false,
-  unavailable_reason: "Aucun dépôt GitOps n'est configuré (GITOPS_REPO_URL).",
+  reason: "Ce module livre par GitOps : aucun dépôt n'est configuré sur ce portail (GITOPS_REPO_URL).",
   params: [{ name: "name", title: "Nom", type: "string", required: true, pattern: "[a-z]+" }],
 };
 
