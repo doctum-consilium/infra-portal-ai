@@ -1,0 +1,20 @@
+# Données d'exécution du portail
+/data/
+/bin/
+*.tfstate
+*.tfstate.*
+tfplan
+.terraform/
+
+# Accès au cluster de démo
+.kube/
+
+# Interface web
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Divers
+*.log
+.env

@@ -1,0 +1,17 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - gosec
+    - bodyclose
+    - errorlint
+    - unconvert
+    - unparam
+  exclusions:
+    rules:
+      # Les tests écrivent des fichiers jetables et lancent git pour préparer un dépôt.
+      - path: _test\.go
+        linters: [gosec, errcheck]
+formatters:
+  enable:
+    - gofmt
