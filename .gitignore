@@ -6,6 +6,9 @@
 tfplan
 .terraform/
 
+# Sorties de scripts/scan-image.sh (rapport Trivy, SBOM)
+/scan/
+
 # Accès au cluster de démo
 .kube/
 
