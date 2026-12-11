@@ -1,0 +1,10 @@
+.git
+.github
+.kube
+data
+bin
+docs
+tests
+web/node_modules
+web/dist
+**/.terraform
