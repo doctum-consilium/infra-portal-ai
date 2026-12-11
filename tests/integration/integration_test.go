@@ -489,3 +489,26 @@ func TestRealGitOpsRouteWithRealPolicies(t *testing.T) {
 		t.Fatal("le revert doit retirer les manifestes")
 	}
 }
+
+// Deux plans en attente sur le même objet : une fois le premier appliqué, le
+// second est périmé. Le vrai terraform refuse de l'appliquer, et l'état garde
+// la première version.
+func TestRealStalePlanIsRefusedByTerraform(t *testing.T) {
+	r := newRig(t, false, false)
+	first := r.submit("service-record", record)
+	r.mustAwait(first)
+	second := r.submit("service-record", map[string]any{"team": "paiement", "service": "api", "owner_email": "lea@example.com", "tier": "critical"})
+	r.mustAwait(second)
+
+	r.approve(first)
+	req, err := r.svc.Approve(ctx, "marc", second.Request.ID, second.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Status != model.StatusApplyFailed || !strings.Contains(req.ApplyOutput, "Saved plan is stale") {
+		t.Fatalf("terraform aurait dû refuser le plan périmé : %s\n%s", req.Status, req.ApplyOutput)
+	}
+	if tier := r.state("service-record/paiement/api")["tier"]; tier != "standard" {
+		t.Fatalf("l'état doit garder la première version, obtenu %v", tier)
+	}
+}
