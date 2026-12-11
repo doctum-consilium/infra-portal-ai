@@ -136,6 +136,7 @@ up() {
   start gitserve "$ROOT/bin/gitserve" -root "$REMOTE_DIR" -addr ":$GIT_PORT"
   wait_http "http://localhost:$GIT_PORT/gitops.git/info/refs?service=git-upload-pack"
 
+  ensure_host_alias
   echo "Installation d'ArgoCD (version épinglée dans deploy/argocd/kustomization.yaml)…"
   # Premier passage : les CRD. Second passage : les objets qui en dépendent.
   kubectl apply --server-side --force-conflicts -k "$ROOT/deploy/argocd" >/dev/null 2>&1 || true
@@ -146,6 +147,8 @@ up() {
   kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=300s
   kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
   wait_http "http://localhost:$ARGO_PORT/healthz"
+  # Second contrôle : k3s a fini de poser ses composants, le nom doit rester.
+  ensure_host_alias
 
   # Jeton du compte « portal » : créé par l'administrateur de la démo (ce
   # script), rangé dans .kube/, jamais affiché. Le portail ne reçoit que lui.
@@ -163,6 +166,27 @@ up() {
 
 stop_all() {
   for name in ui portal gitserve; do stop_one "$name"; done
+}
+
+# ArgoCD lit le dépôt GitOps de l'hôte par le nom host.k3d.internal. k3d
+# l'inscrit dans CoreDNS à la création, mais k3s peut réécrire cette
+# configuration juste après : le nom disparaît alors. On le remet si besoin.
+ensure_host_alias() {
+  local gateway hosts
+  gateway="$(docker network inspect "k3d-$CLUSTER" -f '{{(index .IPAM.Config 0).Gateway}}')"
+  for _ in $(seq 1 60); do
+    if hosts="$(kubectl -n kube-system get configmap coredns -o jsonpath='{.data.NodeHosts}' 2>/dev/null)"; then
+      if grep -q 'host\.k3d\.internal' <<<"$hosts"; then return 0; fi
+      hosts="$(printf '%s\n%s host.k3d.internal\n' "$hosts" "$gateway")"
+      kubectl -n kube-system patch configmap coredns --type merge \
+        -p "$(HOSTS="$hosts" python3 -c 'import json,os;print(json.dumps({"data":{"NodeHosts":os.environ["HOSTS"]}}))')" >/dev/null
+      echo "Nom host.k3d.internal remis dans CoreDNS ($gateway)."
+      return 0
+    fi
+    sleep 2
+  done
+  echo "CoreDNS introuvable dans le cluster" >&2
+  return 1
 }
 
 down() {
