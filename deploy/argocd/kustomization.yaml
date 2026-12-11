@@ -1,0 +1,15 @@
+# ArgoCD, à version épinglée, réglé pour le portail :
+# un projet fermé, une application, et un compte qui ne sait que synchroniser.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.4.4/manifests/install.yaml
+  - appproject.yaml
+  - application.yaml
+patches:
+  - path: argocd-cm.yaml
+  - path: argocd-rbac-cm.yaml
+  - path: argocd-cmd-params-cm.yaml
+  - path: argocd-server-service.yaml

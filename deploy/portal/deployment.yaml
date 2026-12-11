@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: infra-portal
+  namespace: infra-portal
+  labels:
+    app.kubernetes.io/name: infra-portal
+spec:
+  # Un seul réplica : les jetons de confirmation vivent en mémoire.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: infra-portal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: infra-portal
+    spec:
+      serviceAccountName: infra-portal
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: portal
+          image: infra-portal-ai:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DATA_DIR
+              value: /data
+            - name: DRY_RUN
+              value: "false"
+            - name: LLM_MODE
+              value: mock
+            # Voie GitOps seulement : pas de TF_KUBECONFIG, donc aucun accès au cluster.
+            - name: GITOPS_REPO_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: infra-portal
+                  key: gitops-repo-url
+                  optional: true
+            - name: ARGOCD_SERVER
+              value: argocd-server.argocd.svc:443
+            # Le jeton ArgoCD est injecté par le kubelet. Le portail lui-même
+            # n'a aucun droit de lecture sur les Secrets.
+            - name: ARGOCD_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: infra-portal-argocd
+                  key: token
+                  optional: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # Éphémère dans ce MVP : voir « Limites » dans le README.
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

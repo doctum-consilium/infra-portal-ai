@@ -1,0 +1,11 @@
+# Déploiement du portail dans k3s, en voie GitOps.
+# Il n'y a ni Role ni RoleBinding : le portail n'a aucun droit sur le cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: infra-portal
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml

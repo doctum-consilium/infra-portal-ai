@@ -1,0 +1,24 @@
+# Le périmètre de ce qu'ArgoCD peut déployer pour le portail.
+# Même si un manifeste hostile arrivait dans le dépôt, ArgoCD le refuserait.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: portal
+  namespace: argocd
+spec:
+  description: Applications livrées par infra-portal-ai
+  # Un seul dépôt source : le dépôt GitOps du portail.
+  sourceRepos:
+    - http://host.k3d.internal:18083/gitops.git
+  # Une seule cible : les namespaces d'équipe du cluster local.
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: team-*
+  # Aucune ressource de portée cluster (ni Namespace, ni ClusterRole, ni CRD).
+  clusterResourceWhitelist: []
+  # Dans un namespace : seulement ce que le catalogue sait produire.
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service

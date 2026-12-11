@@ -1,0 +1,20 @@
+# Démo locale : l'API ArgoCD est publiée sur un NodePort, que k3d relie à
+# un port de l'hôte. Le portail tourne sur l'hôte et n'a pas d'autre accès.
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-server
+  namespace: argocd
+spec:
+  type: NodePort
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP
+      targetPort: 8080
+      nodePort: 30084
+    - name: https
+      port: 443
+      protocol: TCP
+      targetPort: 8080
+      nodePort: 30085

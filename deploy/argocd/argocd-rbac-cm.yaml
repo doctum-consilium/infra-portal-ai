@@ -1,0 +1,15 @@
+# Droits du compte « portal » : lire et synchroniser les applications du
+# projet « portal ». Rien d'autre : ni créer, ni modifier, ni supprimer une
+# application, ni toucher aux dépôts, aux clusters ou aux comptes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+data:
+  # Aucun droit par défaut pour un compte sans rôle.
+  policy.default: ""
+  policy.csv: |
+    p, role:portal-sync, applications, get, portal/*, allow
+    p, role:portal-sync, applications, sync, portal/*, allow
+    g, portal, role:portal-sync

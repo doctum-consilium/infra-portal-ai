@@ -1,0 +1,9 @@
+# Compte local « portal » : il ne peut pas se connecter à l'interface,
+# il n'existe que par un jeton d'API.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+data:
+  accounts.portal: apiKey

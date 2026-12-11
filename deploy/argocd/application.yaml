@@ -1,0 +1,17 @@
+# L'application que le portail a le droit de synchroniser.
+# Pas de synchronisation automatique : c'est l'approbation humaine qui la déclenche.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: portal-apps
+  namespace: argocd
+spec:
+  project: portal
+  source:
+    repoURL: http://host.k3d.internal:18083/gitops.git
+    targetRevision: main
+    path: apps
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc

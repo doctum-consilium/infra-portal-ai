@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: infra-portal
+  namespace: infra-portal
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: infra-portal
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
