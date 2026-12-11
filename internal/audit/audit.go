@@ -33,12 +33,21 @@ type Entry struct {
 	Detail    map[string]any `json:"detail,omitempty"`
 }
 
+// DefaultMaxBytes : taille du fichier au-delà de laquelle il tourne.
+const DefaultMaxBytes = 10 << 20
+
 // Log est le journal. Il n'a ni suppression ni modification : on ajoute.
+// Le fichier est borné : arrivé à MaxBytes, il devient <fichier>.1 (qui
+// remplace le précédent) et un fichier neuf commence. Le disque porte donc
+// au plus deux fois MaxBytes ; la copie envoyée sur stream, elle, est
+// complète, et c'est elle que le cluster collecte.
 type Log struct {
 	mu     sync.Mutex
 	path   string
 	stream io.Writer
 	now    func() time.Time
+	// MaxBytes : zéro ou moins, DefaultMaxBytes.
+	MaxBytes int64
 }
 
 // New ouvre le journal. stream reçoit une copie de chaque ligne (nil : rien).
@@ -64,6 +73,7 @@ func (l *Log) Record(actor, action, requestID, outcome string, detail map[string
 	line = append(line, '\n')
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.rotate(int64(len(line)))
 	if f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 		_, _ = f.Write(line)
 		_ = f.Close()
@@ -72,6 +82,17 @@ func (l *Log) Record(actor, action, requestID, outcome string, detail map[string
 		_, _ = l.stream.Write(line)
 	}
 	return e.ID
+}
+
+// rotate fait tourner le fichier si la prochaine ligne le ferait déborder.
+func (l *Log) rotate(next int64) {
+	limit := l.MaxBytes
+	if limit <= 0 {
+		limit = DefaultMaxBytes
+	}
+	if info, err := os.Stat(l.path); err == nil && info.Size() > 0 && info.Size()+next > limit {
+		_ = os.Rename(l.path, l.path+".1")
+	}
 }
 
 // Read rend les dernières lignes, de la plus ancienne à la plus récente.
@@ -93,6 +114,10 @@ func (l *Log) Read(limit int) ([]Entry, error) {
 		var e Entry
 		if json.Unmarshal(sc.Bytes(), &e) == nil {
 			entries = append(entries, e)
+		}
+		// Seule la fin est demandée : la lecture ne garde pas tout le fichier.
+		if limit > 0 && len(entries) >= 2*limit {
+			entries = append(entries[:0], entries[len(entries)-limit:]...)
 		}
 	}
 	if limit > 0 && len(entries) > limit {
