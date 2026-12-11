@@ -1,5 +1,5 @@
 # 1. Interface : construite par Vite, servie ensuite par le backend Go.
-FROM node:24-alpine AS ui
+FROM node:25-alpine AS ui
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-fund --no-audit
