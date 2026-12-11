@@ -61,7 +61,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Image publiée : $IMAGE:${{ steps.meta.outputs.version }}@$digest" >> "$GITHUB_STEP_SUMMARY"
       - name: Attestation de provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
