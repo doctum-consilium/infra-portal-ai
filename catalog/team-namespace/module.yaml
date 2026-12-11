@@ -1,0 +1,44 @@
+# Namespace d'équipe : un espace Kubernetes borné par des quotas et isolé du réseau.
+name: team-namespace
+title: Namespace d'équipe
+description: >-
+  Crée le namespace « team-<équipe> » avec un quota de ressources, des valeurs
+  par défaut pour les conteneurs et une NetworkPolicy qui n'accepte que le
+  trafic venu du namespace lui-même.
+version: 1.0.0
+kind: terraform
+requires_cluster: true
+identity: [team]
+params:
+  - name: team
+    title: Équipe
+    description: Nom court de l'équipe, en minuscules. Le namespace s'appellera team-<équipe>.
+    type: string
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,20}"
+  - name: environment
+    title: Environnement
+    description: Sert d'étiquette sur toutes les ressources.
+    type: string
+    enum: [dev, staging, prod]
+    default: dev
+  - name: cpu_limit
+    title: Quota CPU (cœurs)
+    description: Somme maximale des limites CPU de tous les pods du namespace.
+    type: integer
+    min: 1
+    max: 16
+    default: 2
+  - name: memory_limit_gi
+    title: Quota mémoire (Gi)
+    description: Somme maximale des limites mémoire de tous les pods du namespace.
+    type: integer
+    min: 1
+    max: 64
+    default: 4
+  - name: max_pods
+    title: Nombre maximal de pods
+    type: integer
+    min: 1
+    max: 100
+    default: 20

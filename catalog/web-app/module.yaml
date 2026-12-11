@@ -1,0 +1,55 @@
+# Application web : Deployment + Service, livrés par la voie GitOps.
+name: web-app
+title: Application web
+description: >-
+  Déploie une application web sans état dans le namespace d'une équipe : un
+  Deployment durci (non root, sans privilège, ressources bornées) et un
+  Service interne. Les manifestes sont écrits dans le dépôt GitOps ; c'est
+  ArgoCD qui les applique.
+version: 1.0.0
+kind: manifests
+requires_cluster: false
+identity: [team, name]
+allowed_kinds: [Deployment, Service]
+params:
+  - name: team
+    title: Équipe
+    description: Le namespace team-<équipe> doit déjà exister (module « Namespace d'équipe »).
+    type: string
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,20}"
+  - name: name
+    title: Nom de l'application
+    type: string
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,30}"
+  - name: image
+    title: Image du conteneur
+    description: "Avec une version précise, par exemple nginxinc/nginx-unprivileged:1.29-alpine. L'étiquette latest est refusée par politique."
+    type: string
+    required: true
+    pattern: "[a-z0-9][a-z0-9._/-]{0,120}(:[A-Za-z0-9._-]{1,60})?"
+  - name: port
+    title: Port du conteneur
+    type: integer
+    min: 1024
+    max: 65535
+    default: 8080
+  - name: replicas
+    title: Réplicas
+    type: integer
+    min: 1
+    max: 5
+    default: 2
+  - name: cpu_millis
+    title: Limite CPU (millicœurs)
+    type: integer
+    min: 50
+    max: 1000
+    default: 100
+  - name: memory_mi
+    title: Limite mémoire (Mi)
+    type: integer
+    min: 32
+    max: 1024
+    default: 64

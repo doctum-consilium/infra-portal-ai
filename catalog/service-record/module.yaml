@@ -1,0 +1,47 @@
+# Fiche de service : module hermétique, sans cluster ni compte cloud.
+name: service-record
+title: Fiche de service
+description: >-
+  Enregistre un service dans l'inventaire de l'équipe : propriétaire, niveau de
+  criticité et astreinte. Ce module n'appelle aucune API externe. Il sert à
+  montrer la chaîne complète (plan, analyse, approbation, apply) sur n'importe
+  quel poste.
+version: 1.0.0
+kind: terraform
+requires_cluster: false
+identity: [team, service]
+params:
+  - name: team
+    title: Équipe
+    description: Équipe propriétaire du service.
+    type: string
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,20}"
+  - name: service
+    title: Service
+    description: Nom court du service.
+    type: string
+    required: true
+    pattern: "[a-z][a-z0-9-]{1,30}"
+  - name: tier
+    title: Criticité
+    description: "critical : panne visible par les clients. standard : dégradation. low : outil interne."
+    type: string
+    enum: [critical, standard, low]
+    default: standard
+  - name: owner_email
+    title: Courriel du propriétaire
+    type: string
+    required: true
+    pattern: "[a-z0-9._-]{1,40}@[a-z0-9-]{1,30}(\\.[a-z0-9-]{1,30}){1,3}"
+  - name: on_call
+    title: Astreinte
+    description: Le service a-t-il une astreinte hors heures ouvrées ?
+    type: bool
+    default: false
+  - name: retention_days
+    title: Rétention des journaux (jours)
+    type: integer
+    min: 7
+    max: 365
+    default: 30

@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ quote .name }}
+  namespace: {{ quote (printf "team-%s" .team) }}
+  labels:
+    app.kubernetes.io/name: {{ quote .name }}
+    app.kubernetes.io/managed-by: infra-portal
+    team: {{ quote .team }}
+spec:
+  replicas: {{ .replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ quote .name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ quote .name }}
+        app.kubernetes.io/managed-by: infra-portal
+        team: {{ quote .team }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: {{ quote .image }}
+          ports:
+            - name: http
+              containerPort: {{ .port }}
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: {{ quote (printf "%dm" .cpu_millis) }}
+              memory: {{ quote (printf "%dMi" .memory_mi) }}
+            limits:
+              cpu: {{ quote (printf "%dm" .cpu_millis) }}
+              memory: {{ quote (printf "%dMi" .memory_mi) }}
