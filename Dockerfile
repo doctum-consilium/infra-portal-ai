@@ -24,7 +24,7 @@ RUN V=github.com/doctum-consilium/infra-portal-ai/internal/version \
        -o /out/portal ./cmd/portal
 
 # 3. Outils externes : versions épinglées, empreintes vérifiées.
-FROM alpine:3.23 AS tools
+FROM alpine:3.25 AS tools
 RUN apk add --no-cache curl unzip
 COPY scripts/install-tools.sh /install-tools.sh
 RUN /install-tools.sh /out terraform tfsec conftest argocd
@@ -36,7 +36,7 @@ COPY catalog /catalog
 RUN PATH="/out:$PATH" /mirror-providers.sh /catalog /mirror
 
 # 4. Exécution : utilisateur non root, rien d'autre que le nécessaire.
-FROM alpine:3.23
+FROM alpine:3.25
 # `apk upgrade` : l'image prend les correctifs de sécurité publiés depuis la
 # sortie de l'image de base (la CI échoue sur une faille corrigeable).
 RUN apk upgrade --no-cache \
