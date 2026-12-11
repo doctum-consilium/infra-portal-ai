@@ -22,6 +22,10 @@ type Terraform struct {
 	// ClusterAccessFile : fichier d'accès au cluster pour les modules qui en
 	// ont besoin. Il n'est transmis qu'à Terraform, par l'environnement.
 	ClusterAccessFile string
+	// CLIConfigFile : configuration CLI de Terraform (TF_CLI_CONFIG_FILE).
+	// Dans l'image, elle interdit tout téléchargement : seuls les
+	// fournisseurs du miroir local sont installables.
+	CLIConfigFile string
 }
 
 // PlanResult est ce que la planification produit.
@@ -37,6 +41,9 @@ func (t *Terraform) env() map[string]string {
 	env := map[string]string{"TF_IN_AUTOMATION": "1", "CHECKPOINT_DISABLE": "1"}
 	if t.PluginCacheDir != "" {
 		env["TF_PLUGIN_CACHE_DIR"] = t.PluginCacheDir
+	}
+	if t.CLIConfigFile != "" {
+		env["TF_CLI_CONFIG_FILE"] = t.CLIConfigFile
 	}
 	if t.ClusterAccessFile != "" {
 		env["KUBE_CONFIG_PATH"] = t.ClusterAccessFile

@@ -61,3 +61,36 @@ func TestFileStoreRefusesIdentifiersThatAreNotRequestIDs(t *testing.T) {
 		t.Fatalf("une demande absente doit rendre ErrNotFound, obtenu %v", err)
 	}
 }
+
+func TestIDsAreOrderedAndDeleteRemovesOneRequest(t *testing.T) {
+	s, err := NewFile(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"20261210-120002-cccccc", "20261210-120000-aaaaaa", "20261210-120001-bbbbbb"}
+	for _, id := range ids {
+		if err := s.Save(&model.Request{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.IDs()
+	if err != nil || len(got) != 3 || got[0] != ids[1] || got[2] != ids[0] {
+		t.Fatalf("ordre inattendu : %v %v", got, err)
+	}
+	if err := s.Delete(ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ids[1]); err != nil {
+		t.Fatalf("supprimer deux fois ne doit pas échouer : %v", err)
+	}
+	if _, err := s.Get(ids[1]); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("la demande supprimée se lit encore : %v", err)
+	}
+	if err := s.Delete("../../etc/passwd"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("un identifiant invalide doit être refusé : %v", err)
+	}
+	created, ok := IDTime(ids[0])
+	if !ok || created.Format(time.RFC3339) != "2026-12-10T12:00:02Z" {
+		t.Fatalf("date relue : %v", created)
+	}
+}

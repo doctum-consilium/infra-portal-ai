@@ -51,6 +51,9 @@ type kit struct {
 	conftestCode int
 	applyCode    int
 	argoCode     int
+	// onRun, s'il est posé, est appelé avant chaque commande simulée : un
+	// test s'en sert pour retenir une chaîne ou observer son contexte.
+	onRun func(ctx context.Context, cmd runner.Command) error
 }
 
 type kitOption func(*kit, *Options)
@@ -162,7 +165,13 @@ func (k *kit) Run(ctx context.Context, cmd runner.Command) (runner.Result, error
 	k.mu.Lock()
 	k.lines = append(k.lines, cmd.Bin+" "+strings.Join(cmd.Args, " "))
 	k.envs = append(k.envs, cmd.Env)
+	onRun := k.onRun
 	k.mu.Unlock()
+	if onRun != nil {
+		if err := onRun(ctx, cmd); err != nil {
+			return runner.Result{ExitCode: -1}, err
+		}
+	}
 
 	switch cmd.Bin {
 	case "git":

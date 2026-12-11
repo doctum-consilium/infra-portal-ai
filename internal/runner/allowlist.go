@@ -146,7 +146,7 @@ func NewAllowlist(p Paths) *Allowlist {
 		Roots: []string{p.DataDir},
 		EnvKeys: map[string]bool{
 			"TF_IN_AUTOMATION": true, "TF_PLUGIN_CACHE_DIR": true, "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE": true,
-			"CHECKPOINT_DISABLE": true, "KUBE_CONFIG_PATH": true,
+			"CHECKPOINT_DISABLE": true, "KUBE_CONFIG_PATH": true, "TF_CLI_CONFIG_FILE": true,
 			"GIT_AUTHOR_NAME": true, "GIT_AUTHOR_EMAIL": true, "GIT_COMMITTER_NAME": true, "GIT_COMMITTER_EMAIL": true,
 			"GIT_CONFIG_GLOBAL": true, "GIT_CONFIG_NOSYSTEM": true, "GIT_TERMINAL_PROMPT": true,
 			"ARGOCD_AUTH_TOKEN": true,
