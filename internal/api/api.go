@@ -1,5 +1,6 @@
-// Package api expose le portail en HTTP : JSON sous /api, sonde /healthz,
-// mesures Prometheus sous /metrics, et l'interface web si elle est fournie.
+// Package api expose le portail en HTTP : JSON sous /api, sondes /healthz et
+// /readyz, /version, mesures Prometheus sous /metrics, et l'interface web si
+// elle est fournie.
 package api
 
 import (
@@ -9,16 +10,16 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/doctum-consilium/infra-portal-ai/internal/audit"
 	"github.com/doctum-consilium/infra-portal-ai/internal/portal"
+	"github.com/doctum-consilium/infra-portal-ai/internal/version"
 )
 
-// maxBody borne toute requête : une demande tient en quelques centaines d'octets.
-const maxBody = 64 * 1024
+// DefaultMaxBody borne toute requête : une demande tient en quelques centaines d'octets.
+const DefaultMaxBody = 64 * 1024
 
 // Info décrit le portail à l'interface.
 type Info struct {
@@ -29,6 +30,9 @@ type Info struct {
 	Cluster      bool   `json:"cluster"`
 	AllowDestroy bool   `json:"allow_destroy"`
 	TokenTTL     int    `json:"token_ttl_seconds"`
+	// RequireUser : l'identité vient du proxy d'authentification, et elle
+	// est exigée. L'interface n'offre alors plus de champ « Utilisateur ».
+	RequireUser bool `json:"require_user"`
 }
 
 // Server porte les routes.
@@ -42,9 +46,19 @@ type Server struct {
 	UIDir string
 	// DefaultUser : nom utilisé quand aucun en-tête d'identité n'est présent.
 	DefaultUser string
+	// UserHeader : en-tête de confiance qui porte l'identité. Vide : DefaultUserHeader.
+	UserHeader string
+	// RequireUser : sans identité, toute route /api répond 401.
+	RequireUser bool
+	// MaxBody : taille maximale d'un corps de requête. Zéro : DefaultMaxBody.
+	MaxBody int64
+	// Limiter : débit par utilisateur sur les écritures. nil : pas de plafond.
+	Limiter *Limiter
+	// Ready : ce qui empêche le portail de servir. nil : toujours prêt.
+	Ready func() []string
+	// Logger : une ligne JSON par requête. nil : aucune.
+	Logger *slog.Logger
 }
-
-var userRe = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
 
 // Handler construit le routeur.
 func (s *Server) Handler() http.Handler {
@@ -55,43 +69,51 @@ func (s *Server) Handler() http.Handler {
 	if s.Metrics != nil {
 		mux.Handle("GET /metrics", s.Metrics)
 	}
-	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if s.Ready != nil {
+			if problems := s.Ready(); len(problems) > 0 {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "indisponible", "problems": problems})
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("GET /version", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, version.Get())
+	})
+	api := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, s.guard(h)) }
+	api("GET /api/info", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, s.Info)
 	})
-	mux.HandleFunc("GET /api/catalog", func(w http.ResponseWriter, _ *http.Request) {
+	api("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
+		_, trusted := s.identify(r)
+		writeJSON(w, http.StatusOK, map[string]any{"user": s.actor(r), "authenticated": trusted})
+	})
+	api("GET /api/catalog", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, s.Service.Catalog())
 	})
-	mux.HandleFunc("POST /api/interpret", s.interpret)
-	mux.HandleFunc("GET /api/requests", s.list)
-	mux.HandleFunc("POST /api/requests", s.submit)
-	mux.HandleFunc("GET /api/requests/{id}", s.get)
-	mux.HandleFunc("POST /api/requests/{id}/approve", s.approve)
-	mux.HandleFunc("POST /api/requests/{id}/reject", s.reject)
-	mux.HandleFunc("POST /api/requests/{id}/rollback", s.rollback)
-	mux.HandleFunc("GET /api/audit", s.audit)
+	api("POST /api/interpret", s.interpret)
+	api("GET /api/requests", s.list)
+	api("POST /api/requests", s.submit)
+	api("GET /api/requests/{id}", s.get)
+	api("POST /api/requests/{id}/approve", s.approve)
+	api("POST /api/requests/{id}/reject", s.reject)
+	api("POST /api/requests/{id}/rollback", s.rollback)
+	api("GET /api/audit", s.audit)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "route inconnue")
 	})
 	if s.UIDir != "" {
 		mux.Handle("/", spa(os.DirFS(s.UIDir)))
 	}
-	return secure(mux)
-}
-
-// actor lit l'identité posée par le proxy d'authentification. Le portail ne
-// fait pas d'authentification lui-même (voir les limites du README).
-func (s *Server) actor(r *http.Request) string {
-	if u := r.Header.Get("X-Forwarded-User"); userRe.MatchString(u) {
-		return u
-	}
-	return s.DefaultUser
+	return secure(accessLog(s.Logger, mux))
 }
 
 func (s *Server) interpret(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text string `json:"text"`
 	}
-	if !readJSON(w, r, &body) {
+	if !s.readJSON(w, r, &body) {
 		return
 	}
 	out, err := s.Service.Interpret(r.Context(), s.actor(r), body.Text)
@@ -100,7 +122,7 @@ func (s *Server) interpret(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	var sub portal.Submission
-	if !readJSON(w, r, &sub) {
+	if !s.readJSON(w, r, &sub) {
 		return
 	}
 	out, err := s.Service.Submit(r.Context(), s.actor(r), sub)
@@ -121,7 +143,7 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Token string `json:"token"`
 	}
-	if !readJSON(w, r, &body) {
+	if !s.readJSON(w, r, &body) {
 		return
 	}
 	out, err := s.Service.Approve(r.Context(), s.actor(r), r.PathValue("id"), body.Token)
@@ -147,11 +169,22 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, out, err)
 }
 
-// readJSON lit un corps JSON borné et refuse tout champ inconnu.
-func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+// readJSON lit un corps JSON borné et refuse tout champ inconnu. Un corps
+// plus gros que la borne rend 413, sans être lu en entier.
+func (s *Server) readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
+	limit := s.MaxBody
+	if limit <= 0 {
+		limit = DefaultMaxBody
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(into); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			s.Service.Rejected(portal.RejectBodySize)
+			writeError(w, http.StatusRequestEntityTooLarge, "corps de requête trop gros : "+strconv.FormatInt(limit, 10)+" octets au plus")
+			return false
+		}
 		writeError(w, http.StatusBadRequest, "corps JSON invalide ou champ inconnu")
 		return false
 	}

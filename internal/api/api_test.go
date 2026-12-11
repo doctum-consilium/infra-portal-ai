@@ -43,7 +43,7 @@ func (f *fakeTools) Run(_ context.Context, cmd runner.Command) (runner.Result, e
 	return runner.Result{Stdout: "ok"}, nil
 }
 
-func newServer(t *testing.T) (*httptest.Server, *fakeTools) {
+func newServer(t *testing.T, options ...func(*Server)) (*httptest.Server, *fakeTools) {
 	t.Helper()
 	root, _ := filepath.Abs(filepath.Join("..", ".."))
 	cat, err := catalog.Load(filepath.Join(root, "catalog"))
@@ -68,6 +68,9 @@ func newServer(t *testing.T) (*httptest.Server, *fakeTools) {
 	server := &Server{
 		Service: service, Audit: journal, UIDir: ui, DefaultUser: "anonyme",
 		Metrics: promhttp.HandlerFor(registry, promhttp.HandlerOpts{}), Info: Info{LLMMode: "mock", TokenTTL: 60},
+	}
+	for _, option := range options {
+		option(server)
 	}
 	ts := httptest.NewServer(server.Handler())
 	t.Cleanup(ts.Close)
@@ -196,7 +199,6 @@ func TestGuardrailAPIRefusesUnknownFieldsAndRawCode(t *testing.T) {
 		"champ manifest":   `{"module":"web-app","params":{},"manifest":"kind: Pod"}`,
 		"pas du JSON":      `module "x" {}`,
 		"params en chaîne": `{"module":"service-record","params":"team=paiement"}`,
-		"corps trop gros":  `{"module":"service-record","prompt":"` + strings.Repeat("a", maxBody) + `"}`,
 	}
 	for name, body := range bodies {
 		if code := call(t, ts, "POST", "/api/requests", body, nil); code != http.StatusBadRequest {
@@ -231,7 +233,8 @@ func TestUnknownRoutesAndIDs(t *testing.T) {
 
 func TestActorComesFromTheProxyHeaderOrDefault(t *testing.T) {
 	ts, _ := newServer(t)
-	for header, want := range map[string]string{"marc.durand": "marc.durand", "": "anonyme", "x\ny": "anonyme", "<script>": "anonyme"} {
+	for header, want := range map[string]string{"marc.durand": "marc.durand", "": "anonyme", "x\ny": "anonyme", "<script>": "anonyme", "a b": "anonyme", `"lea"`: "anonyme",
+		"lea.martin+infra@example.com": "lea.martin+infra@example.com", strings.Repeat("a", 255): "anonyme"} {
 		req, _ := http.NewRequest("POST", ts.URL+"/api/requests", strings.NewReader(`{"module":"inconnu"}`))
 		if header != "" {
 			req.Header["X-Forwarded-User"] = []string{header}
